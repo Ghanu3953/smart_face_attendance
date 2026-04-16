@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+
+{% block title %}Register | Smart Attendance{% endblock %}
+{% block page_title %}Register New Student{% endblock %}
+
+{% block content %}
+<div class="card registration-card max-w-md mx-auto">
+    <div class="card-header text-center">
+        <h2 class="card-title">Student Details</h2>
+        <p class="text-muted">Enter details and capture face data.</p>
+    </div>
+    <div class="card-body">
+        <form id="registration-form" onsubmit="event.preventDefault(); submitRegistration();">
+            <div class="form-group">
+                <label class="form-label">Full Name</label>
+                <div class="input-with-icon">
+                    <i data-lucide="user"></i>
+                    <input type="text" id="reg-name" class="form-control" required placeholder="e.g. John Doe">
+                </div>
+            </div>
+            
+            <div class="form-group">
+                <label class="form-label">Roll Number</label>
+                <div class="input-with-icon">
+                    <i data-lucide="hash"></i>
+                    <input type="text" id="reg-roll" class="form-control" required placeholder="e.g. CS101">
+                </div>
+            </div>
+
+            <div class="form-group mt-xl">
+                <label class="form-label text-center block">Face Data</label>
+                <div class="webcam-container">
+                    <video id="webcam-video" autoplay playsinline></video>
+                    <div class="webcam-overlay">
+                        <div class="face-guide"></div>
+                    </div>
+                    <canvas id="webcam-canvas" style="display: none;"></canvas>
+                </div>
+                
+                <div class="button-group mt-md text-center">
+                    <button type="button" id="start-camera" class="btn btn-secondary" onclick="startRegistrationCamera()">
+                        <i data-lucide="camera"></i> Start Camera
+                    </button>
+                    <button type="button" id="capture-image" class="btn btn-primary" onclick="captureRegistrationImage()" disabled>
+                        <i data-lucide="aperture"></i> Capture & Register
+                    </button>
+                </div>
+            </div>
+        </form>
+    </div>
+    
+    <div id="reg-loading" class="loading-overlay" style="display: none;">
+        <div class="spinner"></div>
+        <p>Processing Face Data...</p>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let videoStream = null;
+    let base64Image = null;
+
+    async function startRegistrationCamera() {
+        const video = document.getElementById('webcam-video');
+        const startBtn = document.getElementById('start-camera');
+        const captureBtn = document.getElementById('capture-image');
+        
+        try {
+            videoStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+            video.srcObject = videoStream;
+            
+            startBtn.classList.replace('btn-secondary', 'btn-success');
+            startBtn.innerHTML = '<i data-lucide="check-circle"></i> Camera Ready';
+            lucide.createIcons();
+            captureBtn.disabled = false;
+        } catch (err) {
+            showNotification('Error accessing camera: ' + err.message, 'error');
+        }
+    }
+
+    function captureRegistrationImage() {
+        const name = document.getElementById('reg-name').value.trim();
+        const roll = document.getElementById('reg-roll').value.trim();
+        
+        if (!name || !roll) {
+            showNotification("Please enter name and roll number first", "warning");
+            return;
+        }
+
+        const video = document.getElementById('webcam-video');
+        const canvas = document.getElementById('webcam-canvas');
+        
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        canvas.getContext('2d').drawImage(video, 0, 0);
+        
+        base64Image = canvas.toDataURL('image/jpeg', 0.8);
+        submitRegistration();
+    }
+
+    async function submitRegistration() {
+        if (!base64Image) {
+            showNotification('Please capture an image first.', 'warning');
+            return;
+        }
+        
+        const name = document.getElementById('reg-name').value.trim();
+        const roll = document.getElementById('reg-roll').value.trim();
+        
+        document.getElementById('reg-loading').style.display = 'flex';
+        
+        try {
+            const res = await fetch('/api/register', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name, roll_no: roll, image: base64Image })
+            });
+            const data = await res.json();
+            
+            if (data.success) {
+                showNotification(data.message, 'success');
+                // clear form
+                document.getElementById('reg-name').value = '';
+                document.getElementById('reg-roll').value = '';
+                base64Image = null;
+            } else {
+                showNotification(data.message, 'error');
+            }
+        } catch (error) {
+            showNotification('Network error.', 'error');
+        } finally {
+            document.getElementById('reg-loading').style.display = 'none';
+        }
+    }
+    
+    // Cleanup
+    window.addEventListener('beforeunload', () => {
+        if (videoStream) {
+            videoStream.getTracks().forEach(track => track.stop());
+        }
+    });
+</script>
+{% endblock %}

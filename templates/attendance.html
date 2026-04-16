@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+
+{% block title %}Live Attendance | Smart Attendance{% endblock %}
+{% block page_title %}Live Attendance Scanner{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-8">
+        <div class="card att-scanner-card">
+            <div class="card-header flex justify-between align-center border-b">
+                <h2 class="card-title flex align-center gap-sm">
+                    <span class="status-dot offline" id="cam-status-dot"></span> 
+                    Scanner Status: <span id="cam-status-text">Ready</span>
+                </h2>
+                <button class="btn btn-primary" id="toggle-scanner" onclick="toggleScanner()">
+                    <i data-lucide="power"></i> Start Scanner
+                </button>
+            </div>
+            <div class="card-body p-0">
+                <div class="live-webcam-wrapper">
+                    <video id="live-video" autoplay playsinline></video>
+                    <!-- Overlays -->
+                    <div class="scan-line" id="scan-line"></div>
+                    <div class="corners-overlay"></div>
+                    <canvas id="hidden-canvas" style="display: none;"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-4">
+        <div class="card recent-scans-card">
+            <div class="card-header">
+                <h2 class="card-title">Recent Scans</h2>
+            </div>
+            <div class="card-body scan-log-body">
+                <ul id="scan-log" class="scan-list">
+                    <li class="empty-log text-muted text-center pt-md">
+                        Start scanner to see logs.
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let stream = null;
+    let scanInterval = null;
+    let isProcessing = false;
+    const SCAN_RATE_MS = 2000; // scan every 2 seconds
+
+    async function toggleScanner() {
+        const btn = document.getElementById('toggle-scanner');
+        const statusDot = document.getElementById('cam-status-dot');
+        const statusText = document.getElementById('cam-status-text');
+        
+        if (stream) {
+            // Stop scanning
+            clearInterval(scanInterval);
+            stream.getTracks().forEach(track => track.stop());
+            stream = null;
+            
+            btn.classList.replace('btn-danger', 'btn-primary');
+            btn.innerHTML = '<i data-lucide="power"></i> Start Scanner';
+            statusDot.classList.replace('online', 'offline');
+            statusText.innerText = 'Stopped';
+            document.getElementById('scan-line').style.display = 'none';
+        } else {
+            // Start scanning
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+                document.getElementById('live-video').srcObject = stream;
+                
+                btn.classList.replace('btn-primary', 'btn-danger');
+                btn.innerHTML = '<i data-lucide="square"></i> Stop Scanner';
+                statusDot.classList.replace('offline', 'online');
+                statusText.innerText = 'Scanning...';
+                document.getElementById('scan-line').style.display = 'block';
+                
+                // Start capture loop
+                scanInterval = setInterval(processFrame, SCAN_RATE_MS);
+            } catch (err) {
+                showNotification('Camera access denied: ' + err.message, 'error');
+            }
+        }
+        lucide.createIcons();
+    }
+
+    async function processFrame() {
+        if (isProcessing || !stream) return;
+        
+        const video = document.getElementById('live-video');
+        const canvas = document.getElementById('hidden-canvas');
+        if (video.videoWidth === 0) return; // not ready
+        
+        isProcessing = true;
+        
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        canvas.getContext('2d').drawImage(video, 0, 0);
+        
+        const base64Img = canvas.toDataURL('image/jpeg', 0.6); // slight compression for speed
+        
+        try {
+            const res = await fetch('/api/recognize', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ image: base64Img })
+            });
+            const data = await res.json();
+            
+            if (data.success && data.recognized) {
+                logScan(data.name, data.is_new, data.message);
+                if(data.is_new) beepSuccess();
+            } else if (!data.success) {
+                console.error(data.message);
+            }
+        } catch (err) {
+            console.error('Frame processing failed', err);
+        } finally {
+            isProcessing = false;
+        }
+    }
+
+    function logScan(name, isNew, message) {
+        const log = document.getElementById('scan-log');
+        const emptyLog = log.querySelector('.empty-log');
+        if (emptyLog) emptyLog.remove();
+        
+        const li = document.createElement('li');
+        li.className = `scan-item ${isNew ? 'success' : 'duplicate'}`;
+        
+        const time = new Date().toLocaleTimeString();
+        
+        li.innerHTML = `
+            <div class="scan-details">
+                <strong>${name}</strong>
+                <p class="text-sm text-muted">${message}</p>
+            </div>
+            <div class="scan-time text-xs">${time}</div>
+        `;
+        
+        log.prepend(li); // add to top
+        
+        if(isNew) {
+            showNotification(`${name} marked present!`, 'success');
+        }
+    }
+
+    function beepSuccess() {
+        // very simple beep using web audio config
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(800, ctx.currentTime);
+        gain.gain.setValueAtTime(0.1, ctx.currentTime);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.1);
+    }
+    
+    // Cleanup
+    window.addEventListener('beforeunload', () => {
+        if (stream) {
+            stream.getTracks().forEach(track => track.stop());
+        }
+    });
+</script>
+{% endblock %}

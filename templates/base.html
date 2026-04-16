@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Smart Attendance System{% endblock %}</title>
+    <!-- Google Fonts for modern typography -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body>
+    <div class="sidebar">
+        <div class="logo-container">
+            <i data-lucide="scan-face" class="logo-icon"></i>
+            <h2>FaceAttend</h2>
+        </div>
+        <nav>
+            <a href="/" class="nav-link {% if request.path == '/' %}active{% endif %}">
+                <i data-lucide="layout-dashboard"></i> Dashboard
+            </a>
+            <a href="/attendance" class="nav-link {% if request.path == '/attendance' %}active{% endif %}">
+                <i data-lucide="video"></i> Live Attendance
+            </a>
+            <a href="/register" class="nav-link {% if request.path == '/register' %}active{% endif %}">
+                <i data-lucide="user-plus"></i> Register Student
+            </a>
+        </nav>
+        <div class="theme-toggle-container">
+            <button id="theme-toggle" class="btn btn-outline" aria-label="Toggle Dark Mode">
+                <i data-lucide="moon" id="theme-icon"></i>
+                <span id="theme-text">Dark Mode</span>
+            </button>
+        </div>
+    </div>
+
+    <main class="main-content">
+        <header class="top-header">
+            <h1 class="page-title">{% block page_title %}{% endblock %}</h1>
+            <div class="header-actions">
+                <div class="clock" id="live-clock">00:00:00</div>
+            </div>
+        </header>
+
+        <div class="content">
+            {% block content %}{% endblock %}
+        </div>
+    </main>
+
+    <!-- Global Notification System -->
+    <div id="notification-container"></div>
+
+    <script src="{{ url_for('static', filename='app.js') }}"></script>
+    <script>
+        // Initialize Lucide icons
+        lucide.createIcons();
+    </script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

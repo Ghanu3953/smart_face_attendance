@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard | Smart Attendance{% endblock %}
+{% block page_title %}Dashboard overview{% endblock %}
+
+{% block content %}
+<div class="dashboard-stats">
+    <div class="stat-card">
+        <div class="stat-icon bg-primary-light">
+            <i data-lucide="users" class="text-primary"></i>
+        </div>
+        <div class="stat-info">
+            <h3>Total Present Today</h3>
+            <p id="total-present" class="stat-number">0</p>
+        </div>
+    </div>
+</div>
+
+<div class="card table-card mt-card">
+    <div class="card-header">
+        <h2 class="card-title">Attendance Records</h2>
+        <div class="card-actions">
+            <div class="date-filter">
+                <i data-lucide="calendar"></i>
+                <input type="date" id="date-filter" class="form-control" />
+            </div>
+            <a id="export-btn" href="#" class="btn btn-primary" download>
+                <i data-lucide="download"></i> Export CSV
+            </a>
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table" id="attendance-table">
+            <thead>
+                <tr>
+                    <th>Roll Number</th>
+                    <th>Name</th>
+                    <th>Date</th>
+                    <th>Time</th>
+                </tr>
+            </thead>
+            <tbody id="attendance-body">
+                <tr>
+                    <td colspan="4" class="text-center text-muted">Loading attendance data...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card table-card mt-xl">
+    <div class="card-header">
+        <h2 class="card-title">Registered Students</h2>
+        <div class="card-actions">
+            <button class="btn btn-outline" onclick="loadStudents()">
+                <i data-lucide="refresh-cw"></i> Refresh
+            </button>
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table" id="students-table">
+            <thead>
+                <tr>
+                    <th>Roll Number</th>
+                    <th>Name</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="students-body">
+                <tr>
+                    <td colspan="3" class="text-center text-muted">Loading students...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const dateFilter = document.getElementById('date-filter');
+        const exportBtn = document.getElementById('export-btn');
+        
+        // Set today as default
+        const today = new Date().toISOString().split('T')[0];
+        dateFilter.value = today;
+        
+        function loadDashboardData(date) {
+            exportBtn.href = `/api/export_csv?date=${date}`;
+            
+            fetch(`/api/dashboard_data?date=${date}`)
+                .then(res => res.json())
+                .then(response => {
+                    const tbody = document.getElementById('attendance-body');
+                    if(response.success && response.data.length > 0) {
+                        tbody.innerHTML = '';
+                        response.data.forEach(record => {
+                            const tr = document.createElement('tr');
+                            tr.innerHTML = `
+                                <td><span class="badge badge-outline">${record.roll_no}</span></td>
+                                <td class="font-medium">${record.name}</td>
+                                <td>${record.date}</td>
+                                <td>${record.time}</td>
+                            `;
+                            tbody.appendChild(tr);
+                        });
+                        document.getElementById('total-present').innerText = response.data.length;
+                    } else {
+                        tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">No attendance records found for this date.</td></tr>';
+                        document.getElementById('total-present').innerText = '0';
+                    }
+                })
+                .catch(err => {
+                    showNotification('Error loading data', 'error');
+                });
+        }
+        
+        // Initial load
+        loadDashboardData(today);
+        
+        // On filter change
+        dateFilter.addEventListener('change', (e) => {
+            loadDashboardData(e.target.value);
+        });
+
+        // Student Management
+        window.loadStudents = function() {
+            fetch('/api/students')
+                .then(res => res.json())
+                .then(response => {
+                    const tbody = document.getElementById('students-body');
+                    if(response.success && response.data.length > 0) {
+                        tbody.innerHTML = '';
+                        response.data.forEach(student => {
+                            const tr = document.createElement('tr');
+                            tr.innerHTML = `
+                                <td><span class="badge badge-outline">${student.roll_no}</span></td>
+                                <td class="font-medium">${student.name}</td>
+                                <td>
+                                    <button class="btn btn-danger btn-outline" style="padding: 0.25rem 0.5rem; font-size: 0.75rem;" onclick="deleteStudent(${student.id}, '${student.name}')">
+                                        <i data-lucide="trash-2" style="width:14px; height:14px;"></i> Delete
+                                    </button>
+                                </td>
+                            `;
+                            tbody.appendChild(tr);
+                        });
+                        lucide.createIcons();
+                    } else {
+                        tbody.innerHTML = '<tr><td colspan="3" class="text-center text-muted">No students registered yet.</td></tr>';
+                    }
+                })
+                .catch(err => {
+                    showNotification('Error loading students', 'error');
+                });
+        };
+
+        window.deleteStudent = function(id, name) {
+            if(confirm(`Are you sure you want to delete ${name} and all their attendance records?`)) {
+                fetch(`/api/students/${id}`, { method: 'DELETE' })
+                    .then(res => res.json())
+                    .then(data => {
+                        if(data.success) {
+                            showNotification(data.message, 'success');
+                            loadStudents();
+                            loadDashboardData(dateFilter.value); // refresh attendance list if they were present
+                        } else {
+                            showNotification(data.message, 'error');
+                        }
+                    });
+            }
+        };
+
+        // Initialize students list
+        loadStudents();
+    });
+</script>
+{% endblock %}
